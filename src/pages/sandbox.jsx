@@ -160,18 +160,6 @@ export default function Sandbox() {
     </>
   );
 
-  const footer = (
-    <>
-      <div className="text-[10px] text-slate-600 italic mb-2">Asukam da Asukam demiş Mevlana.</div>
-      <button
-        onClick={() => window.alert('İnanmıyorsan ana menüden sağ üstteki tuşa bas!')}
-        className="w-fit text-[9px] text-purple-600 hover:text-purple-400 font-black tracking-widest uppercase transition-colors"
-      >
-        BANA İNANMIYOR MUSUN?
-      </button>
-    </>
-  );
-
   const overlay = (
     <>
       {viewChanged && (
@@ -199,7 +187,6 @@ export default function Sandbox() {
     <GameLayout
       subtitle="SANDBOX MODU"
       sidebar={sidebar}
-      footer={footer}
       sim={sim}
       canvasProps={{ onMouseDown, onMouseMove, onWheel }}
       overlay={overlay}

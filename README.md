@@ -76,11 +76,6 @@ src/
 
 ---
 
-## 🤫 Easter Egg
-Sistemde gizli bir **"Bana İnanmıyor Musun?"** katmanı bulunmaktadır. Sandbox modunda menünün en altına dikkatli bakın...
-
----
-
 ## 👨‍💻 Geliştirici
 **Mehmet Çelik**
 *Aselsan MTAL - Elektronik ve Savunma Elektroniği Öğrencisi*
