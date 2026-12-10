@@ -12,7 +12,9 @@
 
 * **Dinamik Fonksiyon Motoru:**
     * **Sürükleme Modu:** $y = ax + b$ formülündeki parametreleri slider (kaydırıcı) ile anlık değiştirme.
-    * **Yazma Modu:** $x^2$, $2x^2 - 3$ veya daha karmaşık fonksiyonları doğrudan metin olarak girme desteği.
+    * **Yazma Modu:** $x^2$, $2x^2 - 3$, $\sin(x)$, $\sqrt{x}$ gibi fonksiyonları doğrudan metin olarak girme desteği.
+    * Desteklenenler: `+ - * / ^`, örtük çarpma (`2x`, `2(x+1)`), `sin cos tan sqrt abs log exp pi e`.
+    * Denklemler [mathjs](https://mathjs.org) ile güvenli şekilde okunur; yazılan metin JavaScript olarak çalıştırılmaz.
 * **Gelişmiş Navigasyon (Map System):**
     * Mouse tekerleği ile **Zoom (Yakınlaşma/Uzaklaşma)**.
     * Basılı tutarak serbestçe **Pan (Kaydırma)** yapabilme.
@@ -35,7 +37,7 @@ Projeyi yerel makinenizde çalıştırmak için:
 
 1.  **Depoyu Klonlayın:**
     ```bash
-    git clone [https://github.com/M3hmeT1888/SAIPFUNCS-website.git](https://github.com/M3hmeT1888/SAIPFUNCS-website.git)
+    git clone https://github.com/M3hmeT1888/SAIPFUNCS-website.git
     ```
 2.  **Bağımlılıkları Yükleyin:**
     ```bash
@@ -45,6 +47,32 @@ Projeyi yerel makinenizde çalıştırmak için:
     ```bash
     npm run dev
     ```
+
+### Diğer Komutlar
+
+| Komut | Açıklama |
+|---|---|
+| `npm test` | Motor testlerini (parser, fizik, ilerleme) çalıştırır |
+| `npm run lint` | ESLint ile kodu kontrol eder |
+| `npm run build` | Yayın için `dist/` klasörüne derler |
+
+---
+
+## 🗂 Proje Yapısı
+
+```
+src/
+├── engine/          # React'ten bağımsız, test edilen oyun motoru
+│   ├── parser.js    #   Güvenli denklem okuyucu (mathjs)
+│   ├── physics.js   #   Fizik adımı + ekran hızından bağımsız sabit zaman adımı
+│   └── progress.js  #   Bölüm kilidi kaydı (sadece ileri gider)
+├── game/
+│   ├── levels.jsx       # Bölüm tasarımları (yeni bölüm = listeye bir nesne)
+│   ├── useSimulation.js # Oyun döngüsü, başlat/duraklat
+│   ├── render.js        # Canvas çizimi
+│   └── GameLayout.jsx   # Ortak yan panel + kontroller
+└── pages/           # Sayfalar (ana menü, bölümler, sandbox, sonsuz mod...)
+```
 
 ---
 

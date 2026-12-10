@@ -1,16 +1,12 @@
-import React from 'react';
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
 
 import Home from './pages/home';
 import Levels from './pages/levels';
 import Sandbox from './pages/sandbox';
 import InfiniteMode from './pages/infinitemode';
-import Lvl1 from './pages/lvl1';
-import Lvl2 from './pages/lvl2';
-import Lvl3 from './pages/lvl3';
-import Lvl4 from './pages/lvl4';
-import Lvl5 from './pages/lvl5';
+import LevelPage from './pages/LevelPage';
 import Extra from './pages/extra';
+import { LEVELS } from './game/levels';
 
 export default function App() {
   return (
@@ -19,12 +15,12 @@ export default function App() {
       <Route path="/levels" element={<Levels />} />
       <Route path="/sandbox" element={<Sandbox />} />
       <Route path="/infinitemode" element={<InfiniteMode />} />
-      <Route path="/lvl1" element={<Lvl1 />} />
-      <Route path="/lvl2" element={<Lvl2 />} />
-      <Route path="/lvl3" element={<Lvl3 />} />
-      <Route path="/lvl4" element={<Lvl4 />} />
-      <Route path="/lvl5" element={<Lvl5 />} />
+      {LEVELS.map((level) => (
+        // key: bölümler arası geçişte sayfa sıfırdan kurulsun (denklem, top, kazanma durumu).
+        <Route key={level.id} path={`/lvl${level.id}`} element={<LevelPage key={level.id} level={level} />} />
+      ))}
       <Route path="/extra" element={<Extra />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }
