@@ -1,5 +1,6 @@
 // Canvas çizimi. Fizikten ayrı tutuldu: sadece ekrana çizer, oyun durumunu değiştirmez.
 import { obstacleOffset } from '../engine/physics';
+import { cornerPoints } from './editorGeometry';
 
 export const BASE_UNIT_SIZE = 50;
 
@@ -52,24 +53,58 @@ function drawGrid(ctx, vp) {
   ctx.fillText('0', cx + 4, cy + 12);
 }
 
-function drawObstacles(ctx, vp, obstacles, time) {
+// Dünya dikdörtgenini ekrana çevirir; sonsuz kenarları ekranın biraz dışına kırpar.
+function toScreenRect(vp, x1, x2, y1, y2) {
   const { unit, cx, cy, width, height } = vp;
+  const left = Math.max(cx + x1 * unit, -10);
+  const right = Math.min(cx + x2 * unit, width + 10);
+  const top = Math.max(cy - y2 * unit, -10);
+  const bottom = Math.min(cy - y1 * unit, height + 10);
+  return right > left && bottom > top ? { left, top, w: right - left, h: bottom - top } : null;
+}
+
+function drawEditorExtras(ctx, vp, obstacles, selectedIndex) {
+  ctx.save();
+  // Hareketli duvarların gidip geleceği aralık: soluk kesik çizgi.
+  ctx.setLineDash([6, 6]);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(239, 68, 68, 0.5)';
   for (const o of obstacles) {
-    const dy = obstacleOffset(o, time);
-    // Sonsuz engelleri ekranın biraz dışına kadar kırp.
-    const left = Math.max(cx + o.x1 * unit, -10);
-    const right = Math.min(cx + o.x2 * unit, width + 10);
-    const top = Math.max(cy - (o.y2 + dy) * unit, -10);
-    const bottom = Math.min(cy - (o.y1 + dy) * unit, height + 10);
-    if (right <= left || bottom <= top) continue;
+    if (!o.oscillate) continue;
+    const a = o.oscillate.amplitude;
+    const r = toScreenRect(vp, o.x1, o.x2, o.y1 - a, o.y2 + a);
+    if (r) ctx.strokeRect(r.left, r.top, r.w, r.h);
+  }
+  ctx.setLineDash([]);
+
+  const sel = selectedIndex != null ? obstacles[selectedIndex] : null;
+  const r = sel && toScreenRect(vp, sel.x1, sel.x2, sel.y1, sel.y2);
+  if (r) {
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(r.left, r.top, r.w, r.h);
+    ctx.fillStyle = '#ffffff';
+    for (const c of cornerPoints(sel)) {
+      ctx.fillRect(vp.cx + c.x * vp.unit - 4, vp.cy - c.y * vp.unit - 4, 8, 8);
+    }
+  }
+  ctx.restore();
+}
+
+function drawObstacles(ctx, vp, obstacles, time, editor) {
+  for (const o of obstacles) {
+    // Editörde duvarlar taban konumunda durur.
+    const dy = editor ? 0 : obstacleOffset(o, time);
+    const r = toScreenRect(vp, o.x1, o.x2, o.y1 + dy, o.y2 + dy);
+    if (!r) continue;
 
     ctx.fillStyle = o.oscillate ? 'rgba(239, 68, 68, 0.2)' : 'rgba(239, 68, 68, 0.15)';
-    ctx.fillRect(left, top, right - left, bottom - top);
+    ctx.fillRect(r.left, r.top, r.w, r.h);
     ctx.strokeStyle = '#ef4444';
     ctx.lineWidth = o.oscillate ? 3 : 2;
     ctx.shadowBlur = o.oscillate ? 0 : 15;
     ctx.shadowColor = '#ef4444';
-    ctx.strokeRect(left, top, right - left, bottom - top);
+    ctx.strokeRect(r.left, r.top, r.w, r.h);
     ctx.shadowBlur = 0;
   }
 }
@@ -107,10 +142,12 @@ function drawBall(ctx, vp, ball, zoom) {
   ctx.fill();
 }
 
-export function drawScene(ctx, vp, { fn, lineColor, ball, target, obstacles, zoom, time }) {
+/** editor: { selectedIndex } verilirse duvarlar sabit, salınım aralığı ve seçim tutamaçları çizilir. */
+export function drawScene(ctx, vp, { fn, lineColor, ball, target, obstacles, zoom, time, editor }) {
   ctx.clearRect(0, 0, vp.width, vp.height);
   drawGrid(ctx, vp);
-  drawObstacles(ctx, vp, obstacles, time);
+  drawObstacles(ctx, vp, obstacles, time, editor);
+  if (editor) drawEditorExtras(ctx, vp, obstacles, editor.selectedIndex);
   drawPortal(ctx, vp, target, zoom);
   drawFunction(ctx, vp, fn, lineColor);
   drawBall(ctx, vp, ball, zoom);

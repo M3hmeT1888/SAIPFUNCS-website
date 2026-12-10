@@ -11,9 +11,10 @@ import { drawScene, getViewport, screenBounds } from './render';
  * @param {boolean} options.autoRestart  Top kaybolunca otomatik tekrar başlasın mı
  * @param {object} [options.fixedBounds]  Verilirse ekran yerine bu dünya sınırları kullanılır
  * @param {() => void} [options.onWin]
+ * @param {{selectedIndex:number|null}} [options.editor]  Verilirse editör görünümü çizilir
  * @param {() => void} [options.onStart]  Baştan başlatılınca (devam ettirmede değil)
  */
-export function useSimulation({ level, fn, lineColor, autoRestart, fixedBounds, onWin, onStart }) {
+export function useSimulation({ level, fn, lineColor, autoRestart, fixedBounds, onWin, onStart, editor }) {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
 
@@ -27,7 +28,7 @@ export function useSimulation({ level, fn, lineColor, autoRestart, fixedBounds, 
   // Döngünün her karede en güncel değerleri görmesi için ref'ler.
   // Böylece denklem her değiştiğinde döngü baştan kurulmaz.
   const live = useRef({});
-  live.current = { level, fn, lineColor, autoRestart, fixedBounds, onWin, onStart, status };
+  live.current = { level, fn, lineColor, autoRestart, fixedBounds, onWin, onStart, editor, status };
 
   const resetBall = useCallback(() => {
     ballRef.current = { ...checkpointRef.current, vx: 0, vy: 0 };
@@ -145,6 +146,7 @@ export function useSimulation({ level, fn, lineColor, autoRestart, fixedBounds, 
         obstacles: s.level.obstacles ?? [],
         zoom: view.zoom,
         time,
+        editor: s.editor,
       });
       frameId = requestAnimationFrame(frame);
     };
