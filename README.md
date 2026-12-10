@@ -23,7 +23,9 @@
     * Yerçekimi, sürtünme ve eğim ivmelenmesi hesaplamaları.
     * Eğimli yüzeylerde (paraboller dahil) gerçekçi kayma ve salınım hareketi.
 * **Oyunlaştırma:**
-    * Özel tasarlanmış **Level Sistemi** ve serbest çalışma için **Sandbox Modu**.
+    * Özel tasarlanmış **Level Sistemi**.
+    * **Sandbox Modu = Bölüm Tasarlayıcı:** Topu ve portalı yerleştir, sabit veya yukarı-aşağı hareket eden duvarlar ekle,
+      bölümünü isimle kaydet ve "Dene" sekmesinde oyna. Tasarımlar tarayıcında saklanır (paylaşım yok).
     * Otomatik tekrar (Auto-Restart) seçeneği.
 * **Modern UI/UX:**
     * Genişletilebilir/Daraltılabilir sol kontrol paneli.
@@ -65,9 +67,12 @@ src/
 ├── engine/          # React'ten bağımsız, test edilen oyun motoru
 │   ├── parser.js    #   Güvenli denklem okuyucu (mathjs)
 │   ├── physics.js   #   Fizik adımı + ekran hızından bağımsız sabit zaman adımı
+│   ├── customLevels.js# Oyuncunun kaydettiği bölümler (localStorage)
 │   └── progress.js  #   Bölüm kilidi kaydı (sadece ileri gider)
 ├── game/
 │   ├── levels.jsx       # Bölüm tasarımları (yeni bölüm = listeye bir nesne)
+│   ├── EditorPanel.jsx  # Sandbox "Tasarla" paneli
+│   ├── editorGeometry.js# Editör hesapları: ızgara, taşıma, boyutlandırma
 │   ├── useSimulation.js # Oyun döngüsü, başlat/duraklat
 │   ├── render.js        # Canvas çizimi
 │   └── GameLayout.jsx   # Ortak yan panel + kontroller

@@ -12,9 +12,10 @@ import { drawScene, getViewport, screenBounds } from './render';
  * @param {object} [options.fixedBounds]  Verilirse ekran yerine bu dünya sınırları kullanılır
  * @param {() => void} [options.onWin]
  * @param {{selectedIndex:number|null}} [options.editor]  Verilirse editör görünümü çizilir
+ * @param {boolean} [options.keyboard=true]  Enter ile başlat/duraklat açık mı
  * @param {() => void} [options.onStart]  Baştan başlatılınca (devam ettirmede değil)
  */
-export function useSimulation({ level, fn, lineColor, autoRestart, fixedBounds, onWin, onStart, editor }) {
+export function useSimulation({ level, fn, lineColor, autoRestart, fixedBounds, onWin, onStart, editor, keyboard = true }) {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
 
@@ -28,7 +29,7 @@ export function useSimulation({ level, fn, lineColor, autoRestart, fixedBounds, 
   // Döngünün her karede en güncel değerleri görmesi için ref'ler.
   // Böylece denklem her değiştiğinde döngü baştan kurulmaz.
   const live = useRef({});
-  live.current = { level, fn, lineColor, autoRestart, fixedBounds, onWin, onStart, editor, status };
+  live.current = { level, fn, lineColor, autoRestart, fixedBounds, onWin, onStart, editor, keyboard, status };
 
   const resetBall = useCallback(() => {
     ballRef.current = { ...checkpointRef.current, vx: 0, vy: 0 };
@@ -71,7 +72,7 @@ export function useSimulation({ level, fn, lineColor, autoRestart, fixedBounds, 
   // Enter: başlat / duraklat / devam et.
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (e.key !== 'Enter') return;
+      if (e.key !== 'Enter' || !live.current.keyboard) return;
       // Odaktaki bir butonda Enter zaten tıklama üretir; iki kez tetiklenmesin.
       if (e.target instanceof HTMLButtonElement) return;
       toggle();

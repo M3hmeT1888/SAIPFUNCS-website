@@ -1,18 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { compileFunction } from '../engine/parser';
+import {
+  EMPTY_LEVEL, deleteCustomLevel, listCustomLevels, loadDraft, saveCustomLevel, saveDraft,
+} from '../engine/customLevels';
 import { useSimulation } from '../game/useSimulation';
 import { EquationInput, GameLayout, PlayControls } from '../game/GameLayout';
+import { EditorPanel } from '../game/EditorPanel';
+import { MAX_OBSTACLES, createObstacleAt, hitTest, moveObstacle, resizeObstacle, snap } from '../game/editorGeometry';
+import { BASE_UNIT_SIZE } from '../game/render';
 
-const LEVEL = {
-  start: { x: -5, y: 5 },
-  target: { x: 5, y: -2 },
-  zoom: 1,
-  gravity: 0.0002,
-  friction: 0.999,
-  obstacles: [],
-};
-const BALL_GRAB_RADIUS = 0.6;
-const TARGET_GRAB_RADIUS = 0.55;
+// Sandbox fiziği sabit (tasarım belgesi: yerçekimi/sürtünme ayarlanamaz).
+const PHYSICS = { zoom: 1, gravity: 0.0002, friction: 0.999 };
+const DEFAULT_OSC = { amplitude: 2, speed: 1 };
+
+const freshLevel = () => structuredClone({ ...EMPTY_LEVEL });
+const isTyping = (el) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
 
 const toNumber = (v) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : 0);
 
@@ -32,78 +34,194 @@ function SliderParam({ label, short, value, min, max, onChange, onBlur }) {
 }
 
 export default function Sandbox() {
+  // --- Ortak ---
+  const [tab, setTab] = useState('design'); // 'design' | 'play'
+  const [viewChanged, setViewChanged] = useState(false);
+
+  // --- Tasarla ---
+  const [design, setDesign] = useState(() => loadDraft() ?? freshLevel());
+  const [selectedIndex, setSelectedIndex] = useState(null);
+  const [savedLevels, setSavedLevels] = useState(() => listCustomLevels());
+  const [editorStatus, setEditorStatus] = useState('');
+
+  // --- Dene ---
   const [params, setParams] = useState({ a: 0.5, b: 0 });
   const [inputMode, setInputMode] = useState('slider');
   const [funcText, setFuncText] = useState('x^2');
   const [autoRestart, setAutoRestart] = useState(false);
   const [sandboxMsg, setSandboxMsg] = useState('');
-  const [viewChanged, setViewChanged] = useState(false);
-  const msgTimeout = useRef(null);
-  const dragging = useRef(null); // 'ball' | 'target' | 'canvas' | null
-  const dragStart = useRef({ x: 0, y: 0 });
+
+  const timeouts = useRef({});
+  const dragRef = useRef(null);
+  const isDesign = tab === 'design';
 
   const a = toNumber(params.a);
   const b = toNumber(params.b);
   const compiled = useMemo(() => compileFunction(funcText), [funcText]);
   const fn = useMemo(() => (inputMode === 'slider' ? (x) => a * x + b : compiled.fn), [inputMode, a, b, compiled]);
+  const level = useMemo(() => ({ ...design, ...PHYSICS }), [design]);
+
+  const flash = (key, setter, text, ms) => {
+    setter(text);
+    clearTimeout(timeouts.current[key]);
+    timeouts.current[key] = setTimeout(() => setter(''), ms);
+  };
 
   const sim = useSimulation({
-    level: LEVEL,
+    level,
     fn,
     lineColor: inputMode === 'text' ? '#a855f7' : '#3b82f6',
     autoRestart,
+    keyboard: !isDesign,
+    editor: isDesign ? { selectedIndex } : undefined,
     onStart: () => setSandboxMsg(''),
     onWin: () => {
-      setSandboxMsg('PORTALA GİRDİ!');
-      clearTimeout(msgTimeout.current);
-      msgTimeout.current = setTimeout(() => setSandboxMsg(''), 2000);
+      flash('win', setSandboxMsg, 'PORTALA GİRDİ!', 2000);
       sim.reset();
     },
   });
-  const { isPlaying, toWorld, viewRef, ballRef, targetRef, placeBall, placeTarget, canvasRef } = sim;
+  const { toWorld, viewRef, placeBall, placeTarget, canvasRef, reset } = sim;
 
-  useEffect(() => () => clearTimeout(msgTimeout.current), []);
-
-  // Fare canvas dışında bırakılsa da sürükleme bitsin.
   useEffect(() => {
-    const stop = () => { dragging.current = null; };
-    window.addEventListener('mouseup', stop);
-    return () => window.removeEventListener('mouseup', stop);
+    const t = timeouts.current;
+    return () => Object.values(t).forEach(clearTimeout);
   }, []);
 
-  const hitTest = (p) => ({
-    ball: Math.hypot(p.x - ballRef.current.x, p.y - ballRef.current.y) < BALL_GRAB_RADIUS,
-    target: Math.hypot(p.x - targetRef.current.x, p.y - targetRef.current.y) < TARGET_GRAB_RADIUS,
-  });
+  // Taslak her değişiklikte saklanır: sayfa yenilense de kaybolmaz.
+  useEffect(() => { saveDraft(design); }, [design]);
 
-  const onMouseDown = (e) => {
-    const p = toWorld(e.clientX, e.clientY);
-    if (!isPlaying) {
-      const hit = hitTest(p);
-      if (hit.ball) { dragging.current = 'ball'; return; }
-      if (hit.target) { dragging.current = 'target'; return; }
-    }
-    dragging.current = 'canvas';
-    dragStart.current = { x: p.sx - viewRef.current.pan.x, y: p.sy - viewRef.current.pan.y };
+  // Top ve portal tasarımla aynı yerde dursun.
+  useEffect(() => { placeBall(design.start); }, [design.start, placeBall]);
+  useEffect(() => { placeTarget(design.target); }, [design.target, placeTarget]);
+
+  const switchTab = (next) => {
+    if (next === tab) return;
+    reset(); // Oyun durur, top başlangıca döner.
+    placeBall(design.start);
+    setTab(next);
   };
 
-  const onMouseMove = (e) => {
+  // --- Tasarım işlemleri ---
+  const updateObstacle = useCallback((index, updater) => {
+    setDesign((d) => ({ ...d, obstacles: d.obstacles.map((o, i) => (i === index ? updater(o) : o)) }));
+  }, []);
+
+  const deleteSelected = useCallback(() => {
+    if (selectedIndex == null) return;
+    setDesign((d) => ({ ...d, obstacles: d.obstacles.filter((_, i) => i !== selectedIndex) }));
+    setSelectedIndex(null);
+  }, [selectedIndex]);
+
+  const addWall = () => {
+    if (design.obstacles.length >= MAX_OBSTACLES) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const center = toWorld(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    setDesign((d) => ({ ...d, obstacles: [...d.obstacles, createObstacleAt(center)] }));
+    setSelectedIndex(design.obstacles.length);
+  };
+
+  const toggleMoving = () => updateObstacle(selectedIndex, (o) => {
+    if (o.oscillate) {
+      const { oscillate: _removed, ...rest } = o;
+      return rest;
+    }
+    return { ...o, oscillate: { ...DEFAULT_OSC } };
+  });
+
+  const changeOsc = (patch) => updateObstacle(selectedIndex, (o) => ({ ...o, oscillate: { ...o.oscillate, ...patch } }));
+
+  const saveDesign = () => {
+    const saved = saveCustomLevel(design);
+    setDesign(saved);
+    setSavedLevels(listCustomLevels());
+    flash('save', setEditorStatus, 'KAYDEDİLDİ ✓', 2000);
+  };
+
+  const newDesign = () => {
+    setDesign(freshLevel());
+    setSelectedIndex(null);
+  };
+
+  const openDesign = (lvl) => {
+    setDesign(structuredClone(lvl));
+    setSelectedIndex(null);
+    if (!isDesign) switchTab('design');
+  };
+
+  const removeDesign = (lvl) => {
+    if (!window.confirm(`"${lvl.name}" silinsin mi?`)) return;
+    deleteCustomLevel(lvl.id);
+    setSavedLevels(listCustomLevels());
+    // Açık olan bölüm silindiyse kaydedilmemiş taslak olarak kalır.
+    if (lvl.id === design.id) setDesign(({ id: _id, ...rest }) => rest);
+  };
+
+  // Delete / Backspace: seçili duvarı sil (yazı yazarken değil).
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (!isDesign || isTyping(e.target)) return;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        deleteSelected();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isDesign, deleteSelected]);
+
+  // --- Canvas: sürükleme, kaydırma, zoom (fare ve dokunma) ---
+  const onPointerDown = (e) => {
+    const p = toWorld(e.clientX, e.clientY);
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    let hit = { kind: 'none' };
+    if (isDesign) {
+      hit = hitTest(p, { ball: design.start, target: design.target, obstacles: design.obstacles, selectedIndex }, BASE_UNIT_SIZE * viewRef.current.zoom);
+      if (hit.kind === 'obstacle') setSelectedIndex(hit.index);
+      else if (hit.kind === 'none') setSelectedIndex(null);
+    }
+    const original = hit.index != null ? design.obstacles[hit.index] : null;
+    dragRef.current = { ...hit, from: p, original, pan: { ...viewRef.current.pan } };
+  };
+
+  const onPointerMove = (e) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const p = toWorld(e.clientX, e.clientY);
-    const drag = dragging.current;
+    const drag = dragRef.current;
 
-    if (drag === 'ball' || drag === 'target') canvas.style.cursor = 'grabbing';
-    else if (drag === 'canvas') canvas.style.cursor = 'move';
-    else if (isPlaying) canvas.style.cursor = 'crosshair';
-    else canvas.style.cursor = 'grab';
-
-    if (drag === 'ball' && !isPlaying) placeBall(p);
-    else if (drag === 'target' && !isPlaying) placeTarget(p);
-    else if (drag === 'canvas') {
-      viewRef.current.pan = { x: p.sx - dragStart.current.x, y: p.sy - dragStart.current.y };
-      setViewChanged(true);
+    if (!drag) {
+      if (!isDesign) { canvas.style.cursor = 'grab'; return; }
+      const hover = hitTest(p, { ball: design.start, target: design.target, obstacles: design.obstacles, selectedIndex }, BASE_UNIT_SIZE * viewRef.current.zoom);
+      canvas.style.cursor = { handle: 'nwse-resize', ball: 'grab', target: 'grab', obstacle: 'move', none: 'grab' }[hover.kind];
+      return;
     }
+
+    switch (drag.kind) {
+      case 'ball':
+        canvas.style.cursor = 'grabbing';
+        setDesign((d) => ({ ...d, start: { x: snap(p.x), y: snap(p.y) } }));
+        break;
+      case 'target':
+        canvas.style.cursor = 'grabbing';
+        setDesign((d) => ({ ...d, target: { x: snap(p.x), y: snap(p.y) } }));
+        break;
+      case 'obstacle':
+        updateObstacle(drag.index, () => moveObstacle(drag.original, p.x - drag.from.x, p.y - drag.from.y));
+        break;
+      case 'handle':
+        updateObstacle(drag.index, () => resizeObstacle(drag.original, drag.corner, p));
+        break;
+      default:
+        canvas.style.cursor = 'move';
+        // Ekran pikseli farkıyla kaydır (dünya koordinatı pan'e bağlı olduğu için onu kullanma).
+        viewRef.current.pan = { x: drag.pan.x + (p.sx - drag.from.sx), y: drag.pan.y + (p.sy - drag.from.sy) };
+        setViewChanged(true);
+    }
+  };
+
+  const onPointerUp = (e) => {
+    dragRef.current = null;
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
   };
 
   const onWheel = (e) => {
@@ -114,7 +232,7 @@ export default function Sandbox() {
 
   const resetView = () => {
     viewRef.current.pan = { x: 0, y: 0 };
-    viewRef.current.zoom = LEVEL.zoom;
+    viewRef.current.zoom = PHYSICS.zoom;
     setViewChanged(false);
   };
 
@@ -123,6 +241,17 @@ export default function Sandbox() {
   const healParam = (key) => {
     if (!Number.isFinite(parseFloat(params[key]))) setParam(key, 0);
   };
+
+  const tabButton = (id, label, active) => (
+    <button
+      onClick={() => switchTab(id)}
+      className={`flex-1 py-2 text-[10px] font-bold uppercase tracking-widest rounded transition-colors ${
+        tab === id ? active : 'text-slate-500 hover:text-slate-300 hover:bg-slate-800'
+      }`}
+    >
+      {label}
+    </button>
+  );
 
   const modeButton = (mode, label, active) => (
     <button
@@ -135,7 +264,7 @@ export default function Sandbox() {
     </button>
   );
 
-  const sidebar = (
+  const playPanel = (
     <>
       <div className="space-y-6">
         <div className="flex gap-2 p-1 bg-[#020617] rounded-lg border border-slate-800">
@@ -157,6 +286,34 @@ export default function Sandbox() {
         )}
       </div>
       <PlayControls sim={sim} autoRestart={autoRestart} setAutoRestart={setAutoRestart} />
+    </>
+  );
+
+  const sidebar = (
+    <>
+      <div className="flex gap-2 p-1 bg-[#020617] rounded-lg border border-slate-800">
+        {tabButton('design', 'Tasarla', 'bg-red-600 text-white shadow-lg shadow-red-500/20')}
+        {tabButton('play', 'Dene', 'bg-emerald-600 text-white shadow-lg shadow-emerald-500/20')}
+      </div>
+      {isDesign ? (
+        <EditorPanel
+          design={design}
+          selected={selectedIndex != null ? design.obstacles[selectedIndex] : null}
+          savedLevels={savedLevels}
+          status={editorStatus}
+          onAddWall={addWall}
+          onDelete={deleteSelected}
+          onToggleMoving={toggleMoving}
+          onOscChange={changeOsc}
+          onNameChange={(name) => setDesign((d) => ({ ...d, name }))}
+          onSave={saveDesign}
+          onNew={newDesign}
+          onOpen={openDesign}
+          onRemove={removeDesign}
+        />
+      ) : (
+        playPanel
+      )}
     </>
   );
 
@@ -185,10 +342,13 @@ export default function Sandbox() {
 
   return (
     <GameLayout
-      subtitle="SANDBOX MODU"
+      subtitle={isDesign ? `SANDBOX · TASARLA · ${design.name}` : `SANDBOX · DENE · ${design.name}`}
       sidebar={sidebar}
       sim={sim}
-      canvasProps={{ onMouseDown, onMouseMove, onWheel }}
+      canvasProps={{
+        onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onWheel,
+        style: { touchAction: 'none' },
+      }}
       overlay={overlay}
       equationLabel={equationLabel}
       equationColor={inputMode === 'slider' ? 'text-white' : 'text-purple-400'}
