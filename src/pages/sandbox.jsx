@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { compileFunction } from '../engine/parser';
 import {
-  EMPTY_LEVEL, deleteCustomLevel, listCustomLevels, loadDraft, saveCustomLevel, saveDraft,
+  EMPTY_LEVEL, deleteCustomLevel, hasUnsavedChanges, listCustomLevels, loadDraft, saveCustomLevel, saveDraft,
 } from '../engine/customLevels';
 import { useSimulation } from '../game/useSimulation';
 import { EquationInput, GameLayout, PlayControls } from '../game/GameLayout';
@@ -42,7 +42,7 @@ export default function Sandbox() {
   const [design, setDesign] = useState(() => loadDraft() ?? freshLevel());
   const [selectedIndex, setSelectedIndex] = useState(null);
   const [savedLevels, setSavedLevels] = useState(() => listCustomLevels());
-  const [editorStatus, setEditorStatus] = useState('');
+  const [editorStatus, setEditorStatus] = useState(null); // { ok, text }
 
   // --- Dene ---
   const [params, setParams] = useState({ a: 0.5, b: 0 });
@@ -64,7 +64,7 @@ export default function Sandbox() {
   const flash = (key, setter, text, ms) => {
     setter(text);
     clearTimeout(timeouts.current[key]);
-    timeouts.current[key] = setTimeout(() => setter(''), ms);
+    timeouts.current[key] = setTimeout(() => setter(typeof text === 'string' ? '' : null), ms);
   };
 
   const sim = useSimulation({
@@ -108,6 +108,7 @@ export default function Sandbox() {
 
   const deleteSelected = useCallback(() => {
     if (selectedIndex == null) return;
+    dragRef.current = null; // Silinen duvarın sürüklemesi, kayan indeksle başka duvarı bozmasın.
     setDesign((d) => ({ ...d, obstacles: d.obstacles.filter((_, i) => i !== selectedIndex) }));
     setSelectedIndex(null);
   }, [selectedIndex]);
@@ -132,17 +133,28 @@ export default function Sandbox() {
 
   const saveDesign = () => {
     const saved = saveCustomLevel(design);
+    if (!saved) {
+      flash('save', setEditorStatus, { ok: false, text: 'KAYDEDİLEMEDİ: tarayıcı kaydetmeye izin vermiyor (gizli sekme veya dolu hafıza).' }, 4000);
+      return;
+    }
     setDesign(saved);
     setSavedLevels(listCustomLevels());
-    flash('save', setEditorStatus, 'KAYDEDİLDİ ✓', 2000);
+    flash('save', setEditorStatus, { ok: true, text: 'KAYDEDİLDİ ✓' }, 2000);
   };
 
+  // Kaydedilmemiş iş varsa, üzerine yazmadan önce sor.
+  const confirmDiscard = () =>
+    !hasUnsavedChanges(design, savedLevels) ||
+    window.confirm('Kaydedilmemiş değişikliklerin kaybolacak. Devam edilsin mi?');
+
   const newDesign = () => {
+    if (!confirmDiscard()) return;
     setDesign(freshLevel());
     setSelectedIndex(null);
   };
 
   const openDesign = (lvl) => {
+    if (lvl.id === design.id || !confirmDiscard()) return;
     setDesign(structuredClone(lvl));
     setSelectedIndex(null);
     if (!isDesign) switchTab('design');

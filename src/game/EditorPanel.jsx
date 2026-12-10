@@ -98,7 +98,11 @@ export function EditorPanel({
             YENİ
           </button>
         </div>
-        {status && <p className="text-[10px] text-emerald-400 font-bold tracking-widest">{status}</p>}
+        {status && (
+          <p role="status" className={`text-[10px] font-bold tracking-widest ${status.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
+            {status.text}
+          </p>
+        )}
       </div>
 
       {/* Bölümlerim */}

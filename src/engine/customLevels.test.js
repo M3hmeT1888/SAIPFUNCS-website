@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  listCustomLevels, saveCustomLevel, deleteCustomLevel, loadDraft, saveDraft, sanitizeLevel, EMPTY_LEVEL,
+  listCustomLevels, saveCustomLevel, deleteCustomLevel, loadDraft, saveDraft, sanitizeLevel, EMPTY_LEVEL, hasUnsavedChanges,
 } from './customLevels';
 
 function memoryStorage() {
@@ -91,5 +91,31 @@ describe('customLevels', () => {
     expect(loadDraft(storage)).toBeNull();
     saveDraft(sample(), storage);
     expect(loadDraft(storage)).toMatchObject(sample());
+  });
+});
+
+describe('review düzeltmeleri', () => {
+  it('kaydetme başarısız olursa null döner', () => {
+    expect(saveCustomLevel(sample(), brokenStorage)).toBeNull();
+  });
+
+  it('hasUnsavedChanges: boş yeni tasarım değişmemiş sayılır', () => {
+    expect(hasUnsavedChanges({ ...EMPTY_LEVEL, start: { ...EMPTY_LEVEL.start }, target: { ...EMPTY_LEVEL.target }, obstacles: [] }, [])).toBe(false);
+  });
+
+  it('hasUnsavedChanges: kaydedilmemiş duvar eklenmiş tasarım değişmiş sayılır', () => {
+    expect(hasUnsavedChanges({ ...sample() }, [])).toBe(true);
+  });
+
+  it('hasUnsavedChanges: kayıtlıyla aynıysa değişmemiş, farklıysa değişmiş', () => {
+    const storage = memoryStorage();
+    const saved = saveCustomLevel(sample(), storage);
+    const list = listCustomLevels(storage);
+    expect(hasUnsavedChanges(saved, list)).toBe(false);
+    expect(hasUnsavedChanges({ ...saved, obstacles: [] }, list)).toBe(true);
+  });
+
+  it('hasUnsavedChanges: kayıtlı listede olmayan id (silinmiş) değişmiş sayılır', () => {
+    expect(hasUnsavedChanges({ ...sample(), id: 'yok' }, [])).toBe(true);
   });
 });

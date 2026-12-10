@@ -59,11 +59,14 @@ function read(key, storage) {
   }
 }
 
+/** Yazabildiyse true. Gizli sekme / kota dolu gibi durumlarda false (oyun yine de çalışır). */
 function write(key, value, storage) {
   try {
-    storage?.setItem(key, JSON.stringify(value));
+    if (!storage) return false;
+    storage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    // Kaydedilemedi (gizli sekme, kota dolu): oyun yine de çalışır.
+    return false;
   }
 }
 
@@ -78,13 +81,26 @@ export function listCustomLevels(storage = defaultStorage()) {
   return raw.map(sanitizeLevel).filter((l) => l && l.id);
 }
 
-/** Yeni bölümü ekler ya da aynı id'li bölümü günceller. Kaydedilen bölümü döndürür. */
+/**
+ * Yeni bölümü ekler ya da aynı id'li bölümü günceller (eşleşme isimle değil id ile).
+ * Kaydedilen bölümü, tarayıcı kaydetmeye izin vermezse null döndürür.
+ */
 export function saveCustomLevel(level, storage = defaultStorage()) {
   const clean = sanitizeLevel(level) ?? { ...EMPTY_LEVEL };
   const saved = { ...clean, id: clean.id ?? newId(), updatedAt: Date.now() };
   const others = listCustomLevels(storage).filter((l) => l.id !== saved.id);
-  write(LIST_KEY, [saved, ...others], storage);
-  return saved;
+  return write(LIST_KEY, [saved, ...others], storage) ? saved : null;
+}
+
+const content = (l) => {
+  const c = sanitizeLevel(l);
+  return c && JSON.stringify([c.name, c.start, c.target, c.obstacles]);
+};
+
+/** Tasarım, kayıtlı haline (ya da kayıtsızsa boş bölüme) göre değişmiş mi? */
+export function hasUnsavedChanges(design, savedLevels) {
+  const base = design.id ? savedLevels.find((l) => l.id === design.id) : EMPTY_LEVEL;
+  return !base || content(design) !== content(base);
 }
 
 export function deleteCustomLevel(id, storage = defaultStorage()) {
