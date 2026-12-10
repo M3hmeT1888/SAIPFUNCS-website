@@ -51,22 +51,22 @@ export default function LevelPage({ level }) {
   );
 
   const overlay = won && (
-    <div className="absolute inset-0 bg-[#020617]/90 backdrop-blur-md flex flex-col items-center justify-center z-50">
+    <div className="absolute inset-0 bg-[#020617]/90 backdrop-blur-md flex flex-col items-center justify-center z-50 p-4 text-center">
       {isFinal ? (
-        <h2 className="text-6xl font-black text-emerald-500 mb-8 animate-pulse drop-shadow-[0_0_20px_rgba(16,185,129,0.5)]">OYUNU BİTİRDİN!</h2>
+        <h2 className="text-3xl md:text-6xl font-black text-emerald-500 mb-6 md:mb-8 animate-pulse drop-shadow-[0_0_20px_rgba(16,185,129,0.5)]">OYUNU BİTİRDİN!</h2>
       ) : (
-        <h2 className="text-6xl font-black text-purple-500 mb-8 animate-pulse drop-shadow-[0_0_20px_rgba(168,85,247,0.5)]">BAŞARILI!</h2>
+        <h2 className="text-4xl md:text-6xl font-black text-purple-500 mb-6 md:mb-8 animate-pulse drop-shadow-[0_0_20px_rgba(168,85,247,0.5)]">BAŞARILI!</h2>
       )}
-      <div className="flex gap-4">
-        <button onClick={() => navigate('/levels')} className="px-8 py-4 border-2 border-slate-600 text-slate-300 font-bold hover:bg-slate-800 rounded-xl transition-all tracking-widest">
+      <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
+        <button onClick={() => navigate('/levels')} className="px-6 py-3 md:px-8 md:py-4 border-2 border-slate-600 text-slate-300 font-bold hover:bg-slate-800 rounded-xl transition-all tracking-widest">
           BÖLÜMLER
         </button>
         {isFinal ? (
-          <button onClick={() => navigate('/infinitemode')} className="px-8 py-4 bg-emerald-600 text-white font-black rounded-xl shadow-[0_0_20px_rgba(16,185,129,0.4)] hover:bg-emerald-500 hover:scale-105 transition-all tracking-widest">
+          <button onClick={() => navigate('/infinitemode')} className="px-6 py-3 md:px-8 md:py-4 bg-emerald-600 text-white font-black rounded-xl shadow-[0_0_20px_rgba(16,185,129,0.4)] hover:bg-emerald-500 hover:scale-105 transition-all tracking-widest">
             SONSUZ MODA GEÇ
           </button>
         ) : (
-          <button onClick={() => navigate(`/lvl${level.id + 1}`)} className="px-8 py-4 bg-purple-500 text-white font-black rounded-xl shadow-xl hover:scale-105 transition-all tracking-widest">
+          <button onClick={() => navigate(`/lvl${level.id + 1}`)} className="px-6 py-3 md:px-8 md:py-4 bg-purple-500 text-white font-black rounded-xl shadow-xl hover:scale-105 transition-all tracking-widest">
             SONRAKİ BÖLÜM
           </button>
         )}

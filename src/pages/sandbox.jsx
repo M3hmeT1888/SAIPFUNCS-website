@@ -8,10 +8,14 @@ import { EquationInput, GameLayout, PlayControls } from '../game/GameLayout';
 import { EditorPanel } from '../game/EditorPanel';
 import { MAX_OBSTACLES, createObstacleAt, hitTest, moveObstacle, resizeObstacle, snap } from '../game/editorGeometry';
 import { BASE_UNIT_SIZE } from '../game/render';
+import { MAX_ZOOM, MIN_ZOOM, pinchZoom } from '../game/view';
 
 // Sandbox fiziği sabit (tasarım belgesi: yerçekimi/sürtünme ayarlanamaz).
 const PHYSICS = { zoom: 1, gravity: 0.0002, friction: 0.999 };
 const DEFAULT_OSC = { amplitude: 2, speed: 1 };
+// Dar ekranda bu bölge görünecek kadar otomatik uzaklaşılır (geniş ekranda zoom 1 kalır).
+const FIT_POINTS = [{ x: -6, y: 6 }, { x: 6, y: -3 }];
+const CORNER_CURSOR = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize' };
 
 const freshLevel = () => structuredClone({ ...EMPTY_LEVEL });
 const isTyping = (el) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
@@ -53,6 +57,8 @@ export default function Sandbox() {
 
   const timeouts = useRef({});
   const dragRef = useRef(null);
+  const pointers = useRef(new Map()); // Ekrandaki parmaklar (iki parmakla zoom için)
+  const [touchMode, setTouchMode] = useState(false);
   const isDesign = tab === 'design';
 
   const a = toNumber(params.a);
@@ -73,7 +79,8 @@ export default function Sandbox() {
     lineColor: inputMode === 'text' ? '#a855f7' : '#3b82f6',
     autoRestart,
     keyboard: !isDesign,
-    editor: isDesign ? { selectedIndex } : undefined,
+    editor: isDesign ? { selectedIndex, handleSize: touchMode ? 14 : 8 } : undefined,
+    fitPoints: FIT_POINTS,
     onStart: () => setSandboxMsg(''),
     onWin: () => {
       flash('win', setSandboxMsg, 'PORTALA GİRDİ!', 2000);
@@ -182,12 +189,31 @@ export default function Sandbox() {
   }, [isDesign, deleteSelected]);
 
   // --- Canvas: sürükleme, kaydırma, zoom (fare ve dokunma) ---
+  const sceneForHit = () => ({ ball: design.start, target: design.target, obstacles: design.obstacles, selectedIndex });
+  const unitPx = () => BASE_UNIT_SIZE * viewRef.current.zoom;
+  const pointerDistance = () => {
+    const [a, b] = [...pointers.current.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+
   const onPointerDown = (e) => {
-    const p = toWorld(e.clientX, e.clientY);
+    if (e.pointerType === 'mouse' && e.button !== 0) return; // Sağ/orta tık sürükleme başlatmasın.
+    const touch = e.pointerType === 'touch';
+    if (touch !== touchMode) setTouchMode(touch);
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    // İkinci parmak: süren sürüklemeyi bırak, iki parmakla zoom'a geç.
+    if (pointers.current.size === 2) {
+      dragRef.current = { kind: 'pinch', startDistance: pointerDistance(), startZoom: viewRef.current.zoom };
+      return;
+    }
+    if (pointers.current.size > 2) return;
+
+    const p = toWorld(e.clientX, e.clientY);
     let hit = { kind: 'none' };
     if (isDesign) {
-      hit = hitTest(p, { ball: design.start, target: design.target, obstacles: design.obstacles, selectedIndex }, BASE_UNIT_SIZE * viewRef.current.zoom);
+      hit = hitTest(p, sceneForHit(), unitPx(), { touch });
       if (hit.kind === 'obstacle') setSelectedIndex(hit.index);
       else if (hit.kind === 'none') setSelectedIndex(null);
     }
@@ -198,17 +224,25 @@ export default function Sandbox() {
   const onPointerMove = (e) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const p = toWorld(e.clientX, e.clientY);
     const drag = dragRef.current;
 
     if (!drag) {
       if (!isDesign) { canvas.style.cursor = 'grab'; return; }
-      const hover = hitTest(p, { ball: design.start, target: design.target, obstacles: design.obstacles, selectedIndex }, BASE_UNIT_SIZE * viewRef.current.zoom);
-      canvas.style.cursor = { handle: 'nwse-resize', ball: 'grab', target: 'grab', obstacle: 'move', none: 'grab' }[hover.kind];
+      const hover = hitTest(p, sceneForHit(), unitPx());
+      canvas.style.cursor =
+        hover.kind === 'handle' ? CORNER_CURSOR[hover.corner] : { ball: 'grab', target: 'grab', obstacle: 'move', none: 'grab' }[hover.kind];
       return;
     }
 
     switch (drag.kind) {
+      case 'pinch':
+        if (pointers.current.size < 2) break;
+        viewRef.current.zoom = pinchZoom(drag.startZoom, drag.startDistance, pointerDistance());
+        viewRef.current.userAdjusted = true;
+        setViewChanged(true);
+        break;
       case 'ball':
         canvas.style.cursor = 'grabbing';
         setDesign((d) => ({ ...d, start: { x: snap(p.x), y: snap(p.y) } }));
@@ -227,24 +261,28 @@ export default function Sandbox() {
         canvas.style.cursor = 'move';
         // Ekran pikseli farkıyla kaydır (dünya koordinatı pan'e bağlı olduğu için onu kullanma).
         viewRef.current.pan = { x: drag.pan.x + (p.sx - drag.from.sx), y: drag.pan.y + (p.sy - drag.from.sy) };
+        viewRef.current.userAdjusted = true;
         setViewChanged(true);
     }
   };
 
   const onPointerUp = (e) => {
-    dragRef.current = null;
+    pointers.current.delete(e.pointerId);
+    // İki parmaktan biri kalkınca kalan parmak yeni bir sürükleme başlatmasın.
+    if (dragRef.current?.kind !== 'pinch' || pointers.current.size === 0) dragRef.current = null;
     e.currentTarget.releasePointerCapture?.(e.pointerId);
   };
 
   const onWheel = (e) => {
     const view = viewRef.current;
-    view.zoom = e.deltaY < 0 ? Math.min(view.zoom + 0.1, 3) : Math.max(view.zoom - 0.1, 0.3);
+    view.zoom = e.deltaY < 0 ? Math.min(view.zoom + 0.1, MAX_ZOOM) : Math.max(view.zoom - 0.1, MIN_ZOOM);
+    view.userAdjusted = true;
     setViewChanged(true);
   };
 
   const resetView = () => {
     viewRef.current.pan = { x: 0, y: 0 };
-    viewRef.current.zoom = PHYSICS.zoom;
+    viewRef.current.userAdjusted = false; // Zoom yeniden ekrana göre otomatik ayarlanır.
     setViewChanged(false);
   };
 
@@ -334,13 +372,13 @@ export default function Sandbox() {
       {viewChanged && (
         <button
           onClick={resetView}
-          className="absolute bottom-6 left-6 px-4 py-3 bg-[#0f172a]/80 backdrop-blur-md border border-emerald-500 text-emerald-400 rounded-lg hover:bg-emerald-600 hover:text-white transition-all shadow-[0_0_15px_rgba(16,185,129,0.2)] font-bold tracking-widest z-10 flex items-center gap-2"
+          className="absolute bottom-3 left-3 md:bottom-6 md:left-6 px-3 py-2 md:px-4 md:py-3 text-xs md:text-base bg-[#0f172a]/80 backdrop-blur-md border border-emerald-500 text-emerald-400 rounded-lg hover:bg-emerald-600 hover:text-white transition-all shadow-[0_0_15px_rgba(16,185,129,0.2)] font-bold tracking-widest z-10 flex items-center gap-2"
         >
           <span className="text-xl leading-none">⌖</span> MERKEZE DÖN
         </button>
       )}
       {sandboxMsg && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 bg-purple-500 text-white px-8 py-3 rounded-full font-black animate-bounce shadow-xl shadow-purple-500/20 z-10 text-center whitespace-nowrap">
+        <div className="absolute top-14 md:top-20 left-1/2 -translate-x-1/2 bg-purple-500 text-white px-5 py-2 md:px-8 md:py-3 rounded-full font-black animate-bounce shadow-xl shadow-purple-500/20 z-10 text-center whitespace-nowrap">
           {sandboxMsg}
         </div>
       )}

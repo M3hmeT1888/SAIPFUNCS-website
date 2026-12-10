@@ -4,15 +4,18 @@ import { cornerPoints } from './editorGeometry';
 
 export const BASE_UNIT_SIZE = 50;
 
-/** Ekran ↔ dünya koordinat dönüşümü için görünüm bilgisi. */
-export function getViewport(canvas, view) {
+/**
+ * Ekran ↔ dünya koordinat dönüşümü için görünüm bilgisi.
+ * size: CSS pikseli cinsinden canvas boyutu (cihaz piksel yoğunluğundan bağımsız).
+ */
+export function getViewport(size, view) {
   const unit = BASE_UNIT_SIZE * view.zoom;
   return {
     unit,
-    cx: canvas.width / 2 + view.pan.x,
-    cy: canvas.height / 2 + view.pan.y,
-    width: canvas.width,
-    height: canvas.height,
+    cx: size.width / 2 + view.pan.x,
+    cy: size.height / 2 + view.pan.y,
+    width: size.width,
+    height: size.height,
   };
 }
 
@@ -63,7 +66,7 @@ function toScreenRect(vp, x1, x2, y1, y2) {
   return right > left && bottom > top ? { left, top, w: right - left, h: bottom - top } : null;
 }
 
-function drawEditorExtras(ctx, vp, obstacles, selectedIndex) {
+function drawEditorExtras(ctx, vp, obstacles, selectedIndex, handleSize = 8) {
   ctx.save();
   // Hareketli duvarların gidip geleceği aralık: soluk kesik çizgi.
   ctx.setLineDash([6, 6]);
@@ -85,7 +88,7 @@ function drawEditorExtras(ctx, vp, obstacles, selectedIndex) {
     ctx.strokeRect(r.left, r.top, r.w, r.h);
     ctx.fillStyle = '#ffffff';
     for (const c of cornerPoints(sel)) {
-      ctx.fillRect(vp.cx + c.x * vp.unit - 4, vp.cy - c.y * vp.unit - 4, 8, 8);
+      ctx.fillRect(vp.cx + c.x * vp.unit - handleSize / 2, vp.cy - c.y * vp.unit - handleSize / 2, handleSize, handleSize);
     }
   }
   ctx.restore();
@@ -109,7 +112,11 @@ function drawObstacles(ctx, vp, obstacles, time, editor) {
   }
 }
 
-function drawPortal(ctx, vp, target, zoom) {
+// Çok uzaklaşınca (telefon) top ve portal kaybolmasın: en küçük çizim boyutu.
+const markerScale = (zoom) => Math.max(zoom, 0.5);
+
+function drawPortal(ctx, vp, target, viewZoom) {
+  const zoom = markerScale(viewZoom);
   const tx = vp.cx + target.x * vp.unit;
   const ty = vp.cy - target.y * vp.unit;
   ctx.beginPath(); ctx.ellipse(tx, ty, 24 * zoom, 8 * zoom, 0, 0, Math.PI * 2);
@@ -135,7 +142,8 @@ function drawFunction(ctx, vp, fn, color) {
   ctx.stroke();
 }
 
-function drawBall(ctx, vp, ball, zoom) {
+function drawBall(ctx, vp, ball, viewZoom) {
+  const zoom = markerScale(viewZoom);
   ctx.beginPath();
   ctx.arc(vp.cx + ball.x * vp.unit, vp.cy - ball.y * vp.unit, 12 * zoom, 0, Math.PI * 2);
   ctx.fillStyle = '#f43f5e';
@@ -147,7 +155,7 @@ export function drawScene(ctx, vp, { fn, lineColor, ball, target, obstacles, zoo
   ctx.clearRect(0, 0, vp.width, vp.height);
   drawGrid(ctx, vp);
   drawObstacles(ctx, vp, obstacles, time, editor);
-  if (editor) drawEditorExtras(ctx, vp, obstacles, editor.selectedIndex);
+  if (editor) drawEditorExtras(ctx, vp, obstacles, editor.selectedIndex, editor.handleSize);
   drawPortal(ctx, vp, target, zoom);
   drawFunction(ctx, vp, fn, lineColor);
   drawBall(ctx, vp, ball, zoom);

@@ -7,6 +7,9 @@ const DEFAULT_SIZE = 2;
 const HANDLE_RADIUS_PX = 10;
 const BALL_GRAB_RADIUS = 0.6;
 const TARGET_GRAB_RADIUS = 0.55;
+// Parmak fareden kalındır: dokunmatik ekranda yakalama alanları en az bu kadar piksel.
+const TOUCH_HANDLE_RADIUS_PX = 20;
+const TOUCH_GRAB_RADIUS_PX = 26;
 
 /** En yakın 0.5'e yuvarlar (-0 yerine 0 döner). */
 export function snap(v) {
@@ -51,18 +54,20 @@ const inside = (p, o) => p.x >= o.x1 && p.x <= o.x2 && p.y >= o.y1 && p.y <= o.y
 /**
  * Tıklanan noktada ne var? Öncelik: seçili duvarın köşesi → top → portal → duvarlar (üstteki önce).
  * Hareketli duvarlar taban konumlarına göre test edilir (editörde sabit çizilirler).
+ * touch: true → parmak için daha geniş yakalama alanları.
  */
-export function hitTest(p, { ball, target, obstacles, selectedIndex }, unitPx) {
+export function hitTest(p, { ball, target, obstacles, selectedIndex }, unitPx, { touch = false } = {}) {
   const selected = selectedIndex != null ? obstacles[selectedIndex] : null;
+  const grab = (r) => (touch ? Math.max(r, TOUCH_GRAB_RADIUS_PX / unitPx) : r);
   if (selected) {
-    const r = HANDLE_RADIUS_PX / unitPx;
+    const r = (touch ? TOUCH_HANDLE_RADIUS_PX : HANDLE_RADIUS_PX) / unitPx;
     for (const [corner, at] of Object.entries(CORNERS)) {
       const c = at(selected);
       if (Math.abs(p.x - c.x) <= r && Math.abs(p.y - c.y) <= r) return { kind: 'handle', index: selectedIndex, corner };
     }
   }
-  if (Math.hypot(p.x - ball.x, p.y - ball.y) < BALL_GRAB_RADIUS) return { kind: 'ball' };
-  if (Math.hypot(p.x - target.x, p.y - target.y) < TARGET_GRAB_RADIUS) return { kind: 'target' };
+  if (Math.hypot(p.x - ball.x, p.y - ball.y) < grab(BALL_GRAB_RADIUS)) return { kind: 'ball' };
+  if (Math.hypot(p.x - target.x, p.y - target.y) < grab(TARGET_GRAB_RADIUS)) return { kind: 'target' };
   for (let i = obstacles.length - 1; i >= 0; i--) {
     if (inside(p, obstacles[i])) return { kind: 'obstacle', index: i };
   }

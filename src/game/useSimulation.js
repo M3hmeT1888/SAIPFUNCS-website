@@ -2,6 +2,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createClock, stepBall } from '../engine/physics';
 import { drawScene, getViewport, screenBounds } from './render';
+import { fitView, fitZoom } from './view';
+
+/** Bölümde görünmesi gereken noktalar: top, portal ve engel köşeleri (hareket aralığı dahil). */
+function defaultFitPoints(level) {
+  const points = [level.start, level.target];
+  for (const o of level.obstacles ?? []) {
+    const amp = o.oscillate?.amplitude ?? 0;
+    points.push({ x: o.x1, y: o.y1 - amp }, { x: o.x2, y: o.y2 + amp });
+  }
+  return points;
+}
 
 /**
  * @param {object} options
@@ -12,16 +23,20 @@ import { drawScene, getViewport, screenBounds } from './render';
  * @param {object} [options.fixedBounds]  Verilirse ekran yerine bu dünya sınırları kullanılır
  * @param {() => void} [options.onWin]
  * @param {{selectedIndex:number|null}} [options.editor]  Verilirse editör görünümü çizilir
+ * @param {{x:number,y:number}[]} [options.fitPoints]  Ekrana sığdırılacak noktalar (varsayılan: top, portal, engeller)
+ * @param {boolean} [options.fitCenter]  Sığdırırken kamerayı noktaların ortasına al
  * @param {boolean} [options.keyboard=true]  Enter ile başlat/duraklat açık mı
  * @param {() => void} [options.onStart]  Baştan başlatılınca (devam ettirmede değil)
  */
-export function useSimulation({ level, fn, lineColor, autoRestart, fixedBounds, onWin, onStart, editor, keyboard = true }) {
+export function useSimulation({ level, fn, lineColor, autoRestart, fixedBounds, onWin, onStart, editor, keyboard = true, fitPoints, fitCenter = false }) {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
 
   const [status, setStatus] = useState('idle'); // 'idle' | 'playing' | 'paused'
 
-  const viewRef = useRef({ pan: { x: 0, y: 0 }, zoom: level.zoom });
+  // userAdjusted: oyuncu kendisi kaydırdı/zoom yaptıysa otomatik sığdırma durur.
+  const viewRef = useRef({ pan: { x: 0, y: 0 }, zoom: level.zoom, userAdjusted: false });
+  const sizeRef = useRef({ width: 0, height: 0 });
   const checkpointRef = useRef({ ...level.start });
   const ballRef = useRef({ ...level.start, vx: 0, vy: 0 });
   const targetRef = useRef({ ...level.target });
@@ -29,7 +44,7 @@ export function useSimulation({ level, fn, lineColor, autoRestart, fixedBounds, 
   // Döngünün her karede en güncel değerleri görmesi için ref'ler.
   // Böylece denklem her değiştiğinde döngü baştan kurulmaz.
   const live = useRef({});
-  live.current = { level, fn, lineColor, autoRestart, fixedBounds, onWin, onStart, editor, keyboard, status };
+  live.current = { level, fn, lineColor, autoRestart, fixedBounds, onWin, onStart, editor, keyboard, fitPoints, fitCenter, status };
 
   const resetBall = useCallback(() => {
     ballRef.current = { ...checkpointRef.current, vx: 0, vy: 0 };
@@ -65,7 +80,7 @@ export function useSimulation({ level, fn, lineColor, autoRestart, fixedBounds, 
     const rect = canvas.getBoundingClientRect();
     const sx = clientX - rect.left;
     const sy = clientY - rect.top;
-    const vp = getViewport(canvas, viewRef.current);
+    const vp = getViewport(sizeRef.current, viewRef.current);
     return { x: (sx - vp.cx) / vp.unit, y: (vp.cy - sy) / vp.unit, sx, sy };
   }, []);
 
@@ -89,9 +104,15 @@ export function useSimulation({ level, fn, lineColor, autoRestart, fixedBounds, 
     const ctx = canvas.getContext('2d');
 
     // Pencere VEYA yan panel boyutu değişince canvas'ı yeniden boyutlandır.
+    // Telefonlarda (yüksek piksel yoğunluğu) bulanık görünmemesi için cihaz pikseliyle çizilir.
+    let dpr = 1;
     const resize = () => {
-      canvas.width = container.clientWidth;
-      canvas.height = container.clientHeight;
+      dpr = window.devicePixelRatio || 1;
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      sizeRef.current = { width, height };
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
     };
     resize();
     const observer = new ResizeObserver(resize);
@@ -109,7 +130,12 @@ export function useSimulation({ level, fn, lineColor, autoRestart, fixedBounds, 
 
       const s = live.current;
       const view = viewRef.current;
-      const vp = getViewport(canvas, view);
+      if (!view.userAdjusted) {
+        const points = s.fitPoints ?? defaultFitPoints(s.level);
+        if (s.fitCenter) Object.assign(view, fitView(sizeRef.current, points, s.level.zoom));
+        else view.zoom = fitZoom(sizeRef.current, points, s.level.zoom);
+      }
+      const vp = getViewport(sizeRef.current, view);
 
       if (s.status === 'playing') {
         const steps = clock.advance(dt);
@@ -139,6 +165,7 @@ export function useSimulation({ level, fn, lineColor, autoRestart, fixedBounds, 
         clock.reset();
       }
 
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawScene(ctx, vp, {
         fn: s.fn,
         lineColor: s.lineColor,

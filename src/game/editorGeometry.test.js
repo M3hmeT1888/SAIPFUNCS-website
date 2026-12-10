@@ -65,3 +65,20 @@ describe('editorGeometry', () => {
     });
   });
 });
+
+describe('hitTest dokunmatik ekran', () => {
+  const unit = 30; // telefonda uzaklaşmış görünüm
+  const scene = { ball: { x: -5, y: 5 }, target: { x: 5, y: -2 }, obstacles: [{ x1: 0, x2: 2, y1: 0, y2: 2 }], selectedIndex: 0 };
+
+  it('parmak için köşe tutamacı daha geniş yakalanır', () => {
+    const p = { x: 2.5, y: -0.5 }; // köşeden 15px uzakta
+    expect(hitTest(p, scene, unit).kind).not.toBe('handle');
+    expect(hitTest(p, scene, unit, { touch: true })).toEqual({ kind: 'handle', index: 0, corner: 'se' });
+  });
+
+  it('parmak için top daha geniş yakalanır', () => {
+    const p = { x: -5 + 0.75, y: 5 }; // 22.5px
+    expect(hitTest(p, scene, unit).kind).toBe('none');
+    expect(hitTest(p, scene, unit, { touch: true })).toEqual({ kind: 'ball' });
+  });
+});

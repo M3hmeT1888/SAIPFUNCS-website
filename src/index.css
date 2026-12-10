@@ -7,3 +7,9 @@ body {
   padding: 0;
   box-sizing: border-box;
 }
+/* Mobil: çift dokunma zoom'unu ve sayfanın "lastik" kaymasını engelle */
+html, body {
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
